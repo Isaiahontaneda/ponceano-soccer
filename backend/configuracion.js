@@ -72,3 +72,8 @@ export const DESCUENTO_REGLA_MINIMO = 0.1; // porcentaje
 export const DESCUENTO_REGLA_MAXIMO = 50; // porcentaje
 export const MAX_CADA_RESERVAS = 50; // tarjeta de sellos: "cada N reservas"
 export const MAX_DIAS_ANTICIPACION_REGLA = 365; // reserva anticipada
+
+// ----- Aviso al cliente -----
+
+// Se muestra al reservar, en "Mis reservas" (reservas confirmadas) y en "Tus próximas reservas confirmadas".
+export const MENSAJE_PAGO = "El pago se realiza en la cancha al terminar tu reserva.";

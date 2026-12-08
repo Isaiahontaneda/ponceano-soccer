@@ -32,10 +32,12 @@ export async function proxy(request) {
   const hayYSesion = Boolean(data?.claims);
 
   // Comodidad: sin sesión, las páginas de /admin y /reservar mandan al login, y "/" manda
-  // al panel (con sesión) o al login (sin sesión).
+  // al panel (con sesión) o al login (sin sesión). /registro es pública, pero con sesión no tiene
+  // sentido: manda al panel, que a su vez lleva al cliente a /reservar.
   // La protección real está en cada ruta de la API (requerirRol / requerirAdmin).
   const esPrivada = ruta.startsWith("/admin") || ruta.startsWith("/reservar");
-  if ((!hayYSesion && esPrivada) || ruta === "/") {
+  const registroConSesion = hayYSesion && ruta === "/registro";
+  if ((!hayYSesion && esPrivada) || ruta === "/" || registroConSesion) {
     const destino = request.nextUrl.clone();
     destino.pathname = hayYSesion ? "/admin" : "/login";
     destino.search = "";

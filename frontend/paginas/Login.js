@@ -115,6 +115,9 @@ export default function PaginaLogin() {
           <p>
             <Link href="/recuperar">¿Olvidaste tu contraseña?</Link>
           </p>
+          <p>
+            <Link href="/registro">¿No tienes cuenta? Crea una</Link>
+          </p>
         </form>
       </div>
     </main>

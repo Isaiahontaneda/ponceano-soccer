@@ -2,23 +2,20 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { bloquesHorarios } from "@/backend/configuracion";
-import { hoyEnNegocio } from "@/backend/fechas";
+import { bloquesHorarios, MENSAJE_PAGO } from "@/backend/configuracion";
+import { hoyEnNegocio, lunesDe } from "@/backend/fechas";
 import { dolares, fechaLegible, hora, NOMBRE_ESTADO, porcentaje } from "@/frontend/utilidades/formato";
 import { llamarApi, mensajesDeError } from "@/frontend/utilidades/api";
 import Alertas from "@/frontend/componentes/Alertas";
 import Confirmacion from "@/frontend/componentes/Confirmacion";
 import TarifasEstandar from "@/frontend/componentes/TarifasEstandar";
+import CalendarioSemanal from "@/frontend/componentes/CalendarioSemanal";
 
 const BLOQUES = bloquesHorarios();
 
 // ¿La reserva sigue pendiente y todavía no empieza? (El servidor lo vuelve a comprobar.)
 function sePuedeCancelar(reserva, ahora) {
-  if (reserva.estado !== "PENDIENTE") return false;
-  return (
-    reserva.fecha > ahora.fecha ||
-    (reserva.fecha === ahora.fecha && hora(reserva.horaInicio) > ahora.hora)
-  );
+  return reserva.estado === "PENDIENTE" && esFutura(reserva, ahora);
 }
 
 // "Llevas 2 de 3 reservas: te falta 1 para tu 15 % de descuento"
@@ -61,6 +58,57 @@ function textoDescuento(r) {
   return `${r.beneficio ?? "Descuento"} (−${porcentaje(r.descuento)} %)`;
 }
 
+// Estado de una reserva para el cliente, con lo que significa para él.
+function EstadoReserva({ estado }) {
+  if (estado === "PENDIENTE") {
+    return (
+      <>
+        <span className="etiqueta etiqueta--PENDIENTE">Pendiente:</span> el local revisará tu reserva.
+      </>
+    );
+  }
+  if (estado === "CONFIRMADA") {
+    return (
+      <>
+        <span className="etiqueta etiqueta--CONFIRMADA">Reserva confirmada.</span> {MENSAJE_PAGO}
+      </>
+    );
+  }
+  return <span className={`etiqueta etiqueta--${estado}`}>{NOMBRE_ESTADO[estado] ?? estado}</span>;
+}
+
+// ¿La reserva todavía no empieza? (Compara con la hora del negocio.)
+function esFutura(reserva, ahora) {
+  return (
+    reserva.fecha > ahora.fecha ||
+    (reserva.fecha === ahora.fecha && hora(reserva.horaInicio) > ahora.hora)
+  );
+}
+
+// Tarjeta "Tus próximas reservas confirmadas": sale de /api/mis-reservas, sin rutas nuevas.
+function ProximasConfirmadas({ reservas, ahora }) {
+  const proximas = reservas
+    .filter((r) => r.estado === "CONFIRMADA" && esFutura(r, ahora))
+    .sort((a, b) => (a.fecha + a.horaInicio).localeCompare(b.fecha + b.horaInicio));
+  if (proximas.length === 0) return null;
+
+  return (
+    <section className="tarjeta">
+      <h2>Tus próximas reservas confirmadas</h2>
+      <ul>
+        {proximas.map((r) => (
+          <li key={r.id}>
+            {fechaLegible(r.fecha)} a las {hora(r.horaInicio)} — {dolares(r.precio)}
+          </li>
+        ))}
+      </ul>
+      <p>
+        <strong>{MENSAJE_PAGO}</strong>
+      </p>
+    </section>
+  );
+}
+
 function TablaMisReservas({ reservas, ahora, onCancelar }) {
   if (reservas.length === 0) return <p>Todavía no tienes reservas.</p>;
 
@@ -85,7 +133,7 @@ function TablaMisReservas({ reservas, ahora, onCancelar }) {
               <td>{fechaLegible(r.fecha)}</td>
               <td>{hora(r.horaInicio)}</td>
               <td>
-                <span className={`etiqueta etiqueta--${r.estado}`}>{NOMBRE_ESTADO[r.estado]}</span>
+                <EstadoReserva estado={r.estado} />
               </td>
               <td>{dolares(r.precio)}</td>
               <td>{textoDescuento(r)}</td>
@@ -116,6 +164,8 @@ export default function PaginaReservar() {
   const [fecha, setFecha] = useState("");
   const [horaInicio, setHoraInicio] = useState("");
   const [disponibilidad, setDisponibilidad] = useState(null); // { libres, ocupados, pasados }
+  const [vista, setVista] = useState("SEMANA"); // "SEMANA" o "DIA"
+  const [semana, setSemana] = useState(null); // respuesta de /api/reservas/semana
   const [precio, setPrecio] = useState(null); // { precio, beneficio }: el servidor no le envía el desglose
   const [beneficios, setBeneficios] = useState(null); // { sellos, reglas }
   const [reservas, setReservas] = useState([]);
@@ -127,6 +177,7 @@ export default function PaginaReservar() {
 
   // Contadores para ignorar respuestas atrasadas cuando el usuario cambia los datos rápido.
   const idDisponibilidad = useRef(0);
+  const idSemana = useRef(0);
   const idPrecio = useRef(0);
 
   const irALogin = useCallback(() => router.push("/login"), [router]);
@@ -167,18 +218,69 @@ export default function PaginaReservar() {
     [irALogin]
   );
 
+  const cargarSemana = useCallback(
+    async (desde) => {
+      const id = ++idSemana.current;
+      const res = await llamarApi(`/api/reservas/semana?desde=${encodeURIComponent(desde)}`);
+      if (id !== idSemana.current) return; // llegó tarde: ya hay otra consulta más reciente
+      if (res.estado === 401) return irALogin();
+      if (res.ok) setSemana(res.datos);
+      else setErrores(mensajesDeError(res.datos, "No se pudo consultar la semana."));
+    },
+    [irALogin]
+  );
+
   useEffect(() => {
     // Carga inicial desde la API al abrir la página: uso legítimo de un efecto.
     // (Los setState ocurren después de esperar las respuestas, no de forma síncrona.)
     async function iniciar() {
       const hoy = hoyEnNegocio();
-      await Promise.all([cargarReservas(), cargarDisponibilidad(hoy.fecha), cargarBeneficios()]);
+      await Promise.all([
+        cargarReservas(),
+        cargarDisponibilidad(hoy.fecha),
+        cargarSemana(lunesDe(hoy.fecha)),
+        cargarBeneficios(),
+      ]);
       setAhora(hoy);
       setFecha(hoy.fecha);
       setCargando(false);
     }
     iniciar();
-  }, [cargarReservas, cargarDisponibilidad, cargarBeneficios]);
+  }, [cargarReservas, cargarDisponibilidad, cargarSemana, cargarBeneficios]);
+
+  // Recarga lo que cambia después de reservar o cancelar (incluida la semana que se está viendo).
+  function recargarTodo() {
+    const recargas = [cargarReservas(), cargarDisponibilidad(fecha), cargarBeneficios()];
+    if (semana) recargas.push(cargarSemana(semana.desde));
+    return Promise.all(recargas);
+  }
+
+  function limpiarEleccion() {
+    idPrecio.current++;
+    setHoraInicio("");
+    setPrecio(null);
+    setErrores([]);
+    setMensaje("");
+  }
+
+  function cambiarVista(nueva) {
+    limpiarEleccion();
+    setVista(nueva);
+  }
+
+  function cambiarSemana(desde) {
+    limpiarEleccion();
+    cargarSemana(desde);
+  }
+
+  // Celda libre de la semana: queda elegida esa fecha (también para la vista por día) y se pide el precio.
+  function elegirDesdeSemana(fechaBloque, bloque) {
+    if (fechaBloque !== fecha) {
+      setFecha(fechaBloque);
+      cargarDisponibilidad(fechaBloque);
+    }
+    elegirBloque(bloque, fechaBloque);
+  }
 
   function elegirFecha(nuevaFecha) {
     // Al cambiar la fecha, la hora elegida deja de ser válida.
@@ -191,7 +293,7 @@ export default function PaginaReservar() {
     cargarDisponibilidad(nuevaFecha);
   }
 
-  async function elegirBloque(bloque) {
+  async function elegirBloque(bloque, fechaBloque = fecha) {
     const id = ++idPrecio.current;
     setHoraInicio(bloque);
     setPrecio(null);
@@ -200,7 +302,7 @@ export default function PaginaReservar() {
 
     const res = await llamarApi("/api/precio/calcular", {
       metodo: "POST",
-      cuerpo: { fecha, horaInicio: bloque },
+      cuerpo: { fecha: fechaBloque, horaInicio: bloque },
     });
     if (id !== idPrecio.current) return;
     if (res.estado === 401) return irALogin();
@@ -226,10 +328,11 @@ export default function PaginaReservar() {
     if (!res.ok) {
       setErrores(mensajesDeError(res.datos, "No se pudo crear la reserva."));
       cargarDisponibilidad(fecha); // por si el horario se ocupó mientras tanto
+      if (semana) cargarSemana(semana.desde);
       return;
     }
-    setMensaje(`Reserva ${res.datos.reserva.codigo}: Pendiente de confirmación.`);
-    await Promise.all([cargarDisponibilidad(fecha), cargarReservas(), cargarBeneficios()]);
+    setMensaje(`Reserva enviada. Quedará confirmada cuando el local la revise. ${MENSAJE_PAGO}`);
+    await recargarTodo();
   }
 
   function pedirCancelacion(reserva) {
@@ -250,7 +353,7 @@ export default function PaginaReservar() {
     if (res.estado === 401) return irALogin();
     if (res.ok) setMensaje(`Reserva ${reserva.codigo}: cancelada.`);
     else setErrores(mensajesDeError(res.datos, "No se pudo cancelar la reserva."));
-    await Promise.all([cargarReservas(), cargarDisponibilidad(fecha), cargarBeneficios()]);
+    await recargarTodo();
   }
 
   if (cargando) return <p className="cargando">Cargando…</p>;
@@ -271,55 +374,89 @@ export default function PaginaReservar() {
 
       <Alertas errores={errores} mensaje={mensaje} />
 
+      <ProximasConfirmadas reservas={reservas} ahora={ahora} />
+
       <TusBeneficios beneficios={beneficios} />
 
       <TarifasEstandar />
 
       <section className="tarjeta">
         <h2>Nueva reserva</h2>
-        <div className="formulario formulario--filtro">
-          <label className="campo">
-            Fecha
-            <input
-              type="date"
-              value={fecha}
-              min={ahora.fecha}
-              onChange={(e) => elegirFecha(e.target.value)}
-            />
-          </label>
+        <div role="group" aria-label="Vista de la disponibilidad" className="pestanas">
+          {[
+            ["SEMANA", "Semana"],
+            ["DIA", "Día"],
+          ].map(([valor, texto]) => (
+            <button
+              key={valor}
+              type="button"
+              className={`boton boton--pequeno ${vista === valor ? "" : "boton--secundario"}`}
+              aria-pressed={vista === valor}
+              onClick={() => cambiarVista(valor)}
+            >
+              {texto}
+            </button>
+          ))}
         </div>
 
-        {disponibilidad && (
-          <div className="formulario--filtro">
-            <p id="titulo-horas" className="campo">
-              Hora
-            </p>
-            <div role="group" aria-labelledby="titulo-horas" className="acciones">
-              {BLOQUES.map((bloque) => {
-                const estado = estadoBloque(bloque);
-                const elegido = bloque === horaInicio;
-                return (
-                  <button
-                    key={bloque}
-                    type="button"
-                    className={`boton boton--pequeno ${elegido ? "" : "boton--secundario"}`}
-                    aria-pressed={elegido}
-                    disabled={estado !== ""}
-                    onClick={() => elegirBloque(bloque)}
-                  >
-                    {bloque}
-                    {estado && ` · ${estado}`}
-                  </button>
-                );
-              })}
+        {vista === "SEMANA" && semana && (
+          <CalendarioSemanal
+            semana={semana}
+            hoy={ahora.fecha}
+            modo="cliente"
+            seleccion={horaInicio ? { fecha, hora: horaInicio } : null}
+            alElegirBloque={elegirDesdeSemana}
+            alCambiarSemana={cambiarSemana}
+          />
+        )}
+
+        {vista === "DIA" && (
+          <>
+            <div className="formulario formulario--filtro">
+              <label className="campo">
+                Fecha
+                <input
+                  type="date"
+                  value={fecha}
+                  min={ahora.fecha}
+                  onChange={(e) => elegirFecha(e.target.value)}
+                />
+              </label>
             </div>
-          </div>
+
+            {disponibilidad && (
+              <div className="formulario--filtro">
+                <p id="titulo-horas" className="campo">
+                  Hora
+                </p>
+                <div role="group" aria-labelledby="titulo-horas" className="acciones">
+                  {BLOQUES.map((bloque) => {
+                    const estado = estadoBloque(bloque);
+                    const elegido = bloque === horaInicio;
+                    return (
+                      <button
+                        key={bloque}
+                        type="button"
+                        className={`boton boton--pequeno ${elegido ? "" : "boton--secundario"}`}
+                        aria-pressed={elegido}
+                        disabled={estado !== ""}
+                        onClick={() => elegirBloque(bloque)}
+                      >
+                        {bloque}
+                        {estado && ` · ${estado}`}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </>
         )}
 
         {precio && (
           <>
             <p aria-live="polite">
-              Precio por hora: <strong className="precio-grande">{dolares(precio.precio)}</strong>
+              {fechaLegible(fecha)} a las {horaInicio}. Precio por hora: <strong className="precio-grande">{dolares(precio.precio)}</strong>
               {precio.beneficio && (
                 <>
                   {" "}

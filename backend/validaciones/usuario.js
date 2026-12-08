@@ -33,7 +33,7 @@ export function validarContrasenia(valor) {
 }
 
 // Valida un nombre o apellido. "etiqueta" es el nombre del campo para el mensaje.
-function validarNombrePersona(valor, etiqueta) {
+export function validarNombrePersona(valor, etiqueta) {
   // Se recortan los extremos y se juntan los espacios repetidos.
   const texto = typeof valor === "string" ? valor.trim().replace(/ {2,}/g, " ") : "";
   if (texto.length < 1 || texto.length > 60) {

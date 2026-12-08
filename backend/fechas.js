@@ -29,6 +29,15 @@ export function diaSemanaDe(fecha) {
   return new Date(Date.UTC(anio, mes - 1, dia)).getUTCDay();
 }
 
+// Nombre del día, en el mismo orden que diaSemanaDe (0 = domingo).
+export const NOMBRES_DIA = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
+
+// Lunes de la semana de una fecha AAAA-MM-DD (la semana va de lunes a domingo).
+export function lunesDe(fecha) {
+  const dia = diaSemanaDe(fecha);
+  return sumarDias(fecha, dia === 0 ? -6 : 1 - dia);
+}
+
 // Suma (o resta, con negativos) días a una fecha AAAA-MM-DD.
 export function sumarDias(fecha, dias) {
   const [anio, mes, dia] = fecha.split("-").map(Number);
