@@ -51,8 +51,9 @@ Proyecto académico en desarrollo.
 
 ## Funcionalidades
 
-- **Reservas:** agenda del día, creación de reservas y cambio de estado, sin permitir fechas pasadas ni dos reservas
-  activas en el mismo horario.
+- **Reservas:** agenda semanal y lista del día, creación de reservas y cambio de estado, sin permitir fechas pasadas
+  ni dos reservas activas en el mismo horario. En la agenda semanal, el personal ve las pendientes y las confirmadas;
+  al pulsar una, la lista del día pasa a esa fecha para confirmarla o cancelarla.
 - **Cálculo automático del precio** con desglose paso a paso (ver [El Core](#el-core-cómo-se-calcula-el-precio)).
 - **Calculadora:** simula el precio de una reserva y muestra qué reglas se aplicaron.
 - **Tarifas:** el administrador crea y edita las reglas de precio sin tocar el código.
@@ -60,13 +61,19 @@ Proyecto académico en desarrollo.
   administrador las crea, edita, activa o desactiva en `/admin/reglas-cliente`. Los descuentos no se acumulan: se
   aplica solo el mayor, y cada reserva guarda qué regla le dio el descuento.
 - **Usuarios y roles:** administrador, recepcionista y cliente, con permisos distintos.
+- **Registro del cliente:** en `/registro` el cliente crea su cuenta (nombre, apellido, correo y contraseña) y entra
+  de inmediato a `/reservar`. Siempre se crea con rol Cliente.
 - **Recuperación de contraseña:** desde "¿Olvidaste tu contraseña?" en el login, el usuario recibe un enlace por
   correo y elige una contraseña nueva (ver [docs/recuperacion-contrasenia.md](docs/recuperacion-contrasenia.md)).
 - **Panel de administración** con resumen de reservas del día y aviso si falta la tarifa base.
-- **Reservas del cliente:** el cliente inicia sesión, ve los horarios libres, ocupados y pasados, consulta el precio
-  y reserva en `/reservar`. Ve el precio final y, si lo hay, el descuento que recibe, pero **no** el desglose ni los
+- **Reservas del cliente:** el cliente inicia sesión, ve los horarios libres, ocupados y pasados en dos vistas, **por
+  semana** (por defecto) y **por día**, consulta el precio y reserva en `/reservar`. En la semana ve también sus
+  propias reservas ("Tu reserva (pendiente)" o "(confirmada)"); las de otros clientes aparecen solo como "Ocupado". Ve el precio final y, si lo hay, el descuento que recibe, pero **no** el desglose ni los
   datos de demanda. En "Tus beneficios" ve su tarjeta de sellos y las reglas activas. La reserva queda pendiente hasta que el local la confirma. También ve sus
   reservas, con el descuento aplicado en cada una, y puede cancelar las pendientes que aún no empiezan. Tiene un tope de 3 reservas pendientes.
+- **Aviso de pago en la cancha:** cuando el local confirma una reserva, el cliente ve "Reserva confirmada" y el aviso
+  "El pago se realiza en la cancha al terminar tu reserva." (`MENSAJE_PAGO` en `backend/configuracion.js`), también
+  en la tarjeta "Tus próximas reservas confirmadas" y al reservar.
 - **Reporte de ingresos:** el administrador elige un rango de fechas y ve lo confirmado, lo pendiente y el total
   esperado, por día o por mes.
 
@@ -120,8 +127,10 @@ select "id", "email", 'NOMBRE', 'APELLIDO', 'ADMINISTRADOR'
 from auth.users where "email" = 'CORREO-DEL-ADMIN';
 ```
 
-Después, los demás usuarios (incluidos más administradores) se crean desde **Usuarios** en el panel.
-Desactiva también el registro público en Authentication → Sign In / Providers.
+Después, los demás usuarios (incluidos más administradores) se crean desde **Usuarios** en el panel; los clientes
+también pueden crear su cuenta en `/registro`.
+Desactiva también el registro público en Authentication → Sign In / Providers: el registro de `/registro` lo hace el
+servidor con la llave secreta, así que no lo necesita.
 
 **Usuarios y reservas de demostración (opcional):**
 
@@ -282,11 +291,15 @@ admite dos reservas activas.
 | Tarifas, reglas de cliente y usuarios | ✔ | — | — |
 | Reporte de ingresos | ✔ | — | — |
 | Reservas (crear, confirmar, cancelar) y calculadora, con todas las reglas de cliente evaluadas y su motivo | ✔ | ✔ | — |
-| Reservar para sí mismo, ver sus reservas y cancelar sus pendientes | — | — | ✔ |
+| Agenda semanal con pendientes y confirmadas (solo lectura; se confirma desde la lista del día) | ✔ | ✔ | — |
+| Crear su cuenta en `/registro` | — | — | ✔ |
+| Ver la semana y el día (libre, ocupado, pasado y sus propias reservas), reservar para sí mismo, ver sus reservas y cancelar sus pendientes | — | — | ✔ |
+| Ver "Reserva confirmada" y el aviso de pago en la cancha | — | — | ✔ |
 | Ver sus beneficios (sellos, reglas activas y descuento aplicado), sin datos de demanda | — | — | ✔ |
 
-Al iniciar sesión, el personal entra a `/admin` y el cliente a `/reservar`. Los clientes no se registran solos: los
-crea el administrador desde **Usuarios**.
+Al iniciar sesión, el personal entra a `/admin` y el cliente a `/reservar`. Los clientes crean su cuenta en
+`/registro` (o los crea el administrador desde **Usuarios**). El personal (administradores y recepcionistas) solo lo
+crea el administrador.
 
 El rol se lee siempre de la tabla `usuarios`, nunca del navegador. Un administrador no puede eliminarse ni quitarse
 el rol a sí mismo, y no se puede eliminar ni degradar al último administrador.
@@ -319,6 +332,16 @@ el rol a sí mismo, y no se puede eliminar ni degradar al último administrador.
     la URL, así que no sirve para redirigir a otro sitio (sin open redirect).
   - Al guardar la contraseña nueva se cierra la sesión: hay que entrar con la contraseña nueva y no queda viva la
     sesión temporal de recuperación.
+- **Registro del cliente:**
+  - Lo hace el servidor con la llave secreta (`auth.admin.createUser`); el registro público de Supabase sigue
+    desactivado.
+  - El rol es siempre `CLIENTE`: se escribe en el servidor y se ignora cualquier `rol` que envíe el navegador.
+  - Campo trampa (honeypot) `sitioWeb`, oculto para las personas: si llega con texto, se responde como si todo saliera
+    bien y no se crea nada.
+  - Mismas validaciones que el panel de usuarios, y la cuenta de Auth y la fila de `usuarios` se crean juntas, con
+    rollback.
+- **Calendario semanal** (`GET /api/reservas/semana`): al cliente, una reserva ajena le llega solo como `OCUPADO`,
+  sin `clienteId`, nombre, código ni precio. Solo sus propias reservas llevan su estado.
 - Los usuarios de demostración usan el dominio reservado `.test` y su contraseña sale de `DEMO_CONTRASENIA`
   (`.env.local`): no está en el repositorio.
 - `historialReservas`, `ocupacionHistorica`, `tiposReglaCliente` y `reglasCliente` no tienen permisos para `anon` ni `authenticated`: solo el servidor las

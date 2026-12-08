@@ -16,6 +16,7 @@
 | API de beneficios | `backend/controladores/misBeneficios.js` | `GET /api/mis-beneficios`: sellos y reglas activas del cliente de la sesión. |
 | CRUD de reglas | `backend/controladores/reglasCliente/`, `backend/validaciones/reglaCliente.js` | Solo administrador. |
 | Calculadora | `frontend/paginas/Calculadora.js` | Muestra el cálculo etapa por etapa, con la etapa 4 regla por regla. |
+| Calendario semanal | `GET /api/reservas/semana` | **No** usa el Core: solo dice libre, ocupado o pasado. El precio se calcula al elegir un bloque. |
 | Pruebas | `tests/core.test.js`, `tests/beneficios.test.js`, `tests/reglaCliente.test.js`, `tests/historial.test.js`, `tests/fechas.test.js` | Sin base de datos. |
 
 ```
