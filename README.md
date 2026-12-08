@@ -60,6 +60,8 @@ Proyecto académico en desarrollo.
   administrador las crea, edita, activa o desactiva en `/admin/reglas-cliente`. Los descuentos no se acumulan: se
   aplica solo el mayor, y cada reserva guarda qué regla le dio el descuento.
 - **Usuarios y roles:** administrador, recepcionista y cliente, con permisos distintos.
+- **Recuperación de contraseña:** desde "¿Olvidaste tu contraseña?" en el login, el usuario recibe un enlace por
+  correo y elige una contraseña nueva (ver [docs/recuperacion-contrasenia.md](docs/recuperacion-contrasenia.md)).
 - **Panel de administración** con resumen de reservas del día y aviso si falta la tarifa base.
 - **Reservas del cliente:** el cliente inicia sesión, ve los horarios libres, ocupados y pasados, consulta el precio
   y reserva en `/reservar`. Ve el precio final y, si lo hay, el descuento que recibe, pero **no** el desglose ni los
@@ -88,7 +90,7 @@ Requisitos: **Node ≥ 20** y un proyecto de [Supabase](https://supabase.com/).
 
 ```bash
 npm install
-cp .env.example .env.local   # completa los 3 valores (ver abajo)
+cp .env.example .env.local   # completa los valores (ver abajo)
 npm run dev                  # http://localhost:3000
 ```
 
@@ -99,6 +101,11 @@ Variables de `.env.local` (el archivo no se sube a Git):
 | `NEXT_PUBLIC_SUPABASE_URL` | URL del proyecto de Supabase |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Llave pública, sin permisos sobre las tablas |
 | `SUPABASE_SECRET_KEY` | Solo servidor, nunca con prefijo `NEXT_PUBLIC_` |
+| `SITIO_URL` | URL pública del sitio, sin `/` al final (`http://localhost:3000` en local; el dominio de producción en Vercel). Arma el enlace del correo de recuperación |
+| `DEMO_CONTRASENIA` | Solo en local y opcional: contraseña de los usuarios de demostración (ver abajo). No se sube a Vercel |
+
+La recuperación de contraseña necesita además configurar Supabase (URL de redirección y plantilla del correo): ver
+[docs/recuperacion-contrasenia.md](docs/recuperacion-contrasenia.md).
 
 ### Base de datos
 
@@ -115,6 +122,15 @@ from auth.users where "email" = 'CORREO-DEL-ADMIN';
 
 Después, los demás usuarios (incluidos más administradores) se crean desde **Usuarios** en el panel.
 Desactiva también el registro público en Authentication → Sign In / Providers.
+
+**Usuarios y reservas de demostración (opcional):**
+
+1. En `.env.local` agrega `DEMO_CONTRASENIA` con una contraseña que cumpla las reglas (mínimo 10 caracteres, con
+   mayúscula, minúscula y número). Es la contraseña de todos los usuarios de demostración; no la escribas en el código.
+2. Ejecuta `npm run sembrar:usuarios`. Crea 2 recepcionistas (`recepcion1@ponceano.test` y
+   `recepcion2@ponceano.test`) y 15 clientes (`cliente01@ponceano.test` … `cliente15@ponceano.test`). Se puede
+   ejecutar varias veces: salta los que ya existen.
+3. Después, ejecuta la migración `005_reservas_demo_clientes.sql` (ver [Migraciones](#migraciones)).
 
 ## Tecnologías utilizadas
 
@@ -239,6 +255,11 @@ Se ejecutan a mano en el SQL Editor de Supabase, **en este orden**:
 4. `supabase/migraciones/004_retirar_cliente_frecuente.sql`: borra las tarifas y el tipo `CLIENTE_FRECUENTE`. Se
    ejecuta **después** de desplegar el código nuevo en producción, que ya ignora esas tarifas. Si se ejecuta antes, el
    sitio en producción (código viejo) pierde el descuento de cliente frecuente.
+5. `supabase/migraciones/005_reservas_demo_clientes.sql` (opcional): se ejecuta **después** de
+   `npm run sembrar:usuarios`. Crea reservas confirmadas pasadas, repartidas de forma desigual entre los clientes
+   `@ponceano.test` (frecuentes, con pocas y nuevos), y reservas futuras pendientes y confirmadas para los próximos 14
+   días. Cuentan para el historial reciente y para el reporte de ingresos. Al final del archivo está, comentado, el SQL
+   para borrarlas.
 
 ### Reglas que protegen el cálculo
 
@@ -289,6 +310,17 @@ el rol a sí mismo, y no se puede eliminar ni degradar al último administrador.
   `descuento`, `reglaClienteId` o `estado` que envíe el navegador.
 - Las rutas de reglas de cliente (`/api/reglas-cliente`, `/api/tipos-regla-cliente`) solo responden al
   administrador. Los errores de la base de datos nunca se muestran: borrar una regla ya usada responde 409.
+- **Recuperación de contraseña:**
+  - `POST /api/auth/recuperar` responde siempre el mismo mensaje, exista o no el correo, para que nadie pueda
+    averiguar qué correos tienen cuenta (sin enumeración de usuarios).
+  - El enlace del correo se arma con `SITIO_URL` y no con la cabecera `Host`, que el navegador puede falsificar
+    para que el enlace apunte a otro sitio.
+  - `/auth/confirmar` redirige siempre a un destino fijo (`/nueva-contrasenia` o el login): no acepta un destino en
+    la URL, así que no sirve para redirigir a otro sitio (sin open redirect).
+  - Al guardar la contraseña nueva se cierra la sesión: hay que entrar con la contraseña nueva y no queda viva la
+    sesión temporal de recuperación.
+- Los usuarios de demostración usan el dominio reservado `.test` y su contraseña sale de `DEMO_CONTRASENIA`
+  (`.env.local`): no está en el repositorio.
 - `historialReservas`, `ocupacionHistorica`, `tiposReglaCliente` y `reglasCliente` no tienen permisos para `anon` ni `authenticated`: solo el servidor las
   lee, con la llave secreta.
 
