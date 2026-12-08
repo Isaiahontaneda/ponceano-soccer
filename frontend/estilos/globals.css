@@ -595,3 +595,88 @@ select:disabled {
   height: 1px;
   overflow: hidden;
 }
+
+/* ---------- Calendario semanal ---------- */
+
+.calendario__navegacion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.calendario__tabla {
+  min-width: 760px; /* en pantallas angostas, .tabla-contenedor desplaza horizontalmente */
+  table-layout: fixed;
+}
+
+.calendario__tabla caption {
+  padding: 8px 12px;
+  text-align: left;
+  font-weight: bold;
+  background: var(--blanco);
+}
+
+.calendario__tabla th,
+.calendario__tabla td {
+  padding: 4px;
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+.calendario__tabla tbody th {
+  white-space: nowrap;
+}
+
+.calendario__celda--PASADO {
+  color: var(--texto-suave);
+  background: var(--fondo);
+}
+
+.calendario__celda--OCUPADO {
+  color: var(--texto);
+  background: #e8e7e0;
+}
+
+.calendario__celda--PENDIENTE {
+  color: var(--aviso);
+  background: var(--aviso-claro);
+}
+
+.calendario__celda--CONFIRMADA,
+.calendario__celda--PROPIA {
+  color: var(--verde);
+  background: var(--verde-claro);
+  font-weight: bold;
+}
+
+.calendario__boton {
+  width: 100%;
+  padding: 6px 2px;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.calendario__celda--LIBRE .calendario__boton {
+  color: var(--verde);
+  background: var(--blanco);
+}
+
+.calendario__boton:hover,
+.calendario__boton[aria-pressed="true"] {
+  color: var(--blanco) !important;
+  background: var(--verde) !important;
+}
+
+/* Pestañas "Día" y "Semana" de /reservar */
+.pestanas {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}

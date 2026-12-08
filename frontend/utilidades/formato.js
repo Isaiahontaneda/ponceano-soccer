@@ -29,3 +29,24 @@ export function fechaLegible(fecha) {
   const [anio, mes, dia] = fecha.split("-");
   return `${dia}/${mes}/${anio}`;
 }
+
+const MESES_CORTOS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+
+// Rango de una semana para el encabezado del calendario:
+//   mismo mes:  "7 – 13 dic 2026"
+//   otro mes:   "30 nov – 6 dic 2026"
+//   otro año:   "28 dic 2026 – 3 ene 2027"
+export function rangoSemana(desde, hasta) {
+  const partes = (fecha) => {
+    const [anio, mes, dia] = fecha.split("-").map(Number);
+    return { anio, mes: MESES_CORTOS[mes - 1], dia };
+  };
+  const a = partes(desde);
+  const b = partes(hasta);
+  if (a.anio !== b.anio) return `${a.dia} ${a.mes} ${a.anio} – ${b.dia} ${b.mes} ${b.anio}`;
+  if (a.mes !== b.mes) return `${a.dia} ${a.mes} – ${b.dia} ${b.mes} ${b.anio}`;
+  return `${a.dia} – ${b.dia} ${b.mes} ${b.anio}`;
+}
+
+// "2026-12-07" -> "07/12" (encabezado de cada día del calendario)
+export const diaMes = (fecha) => (typeof fecha === "string" ? `${fecha.slice(8, 10)}/${fecha.slice(5, 7)}` : "");

@@ -3,11 +3,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { dolares, fechaLegible, hora, NOMBRE_ESTADO } from "@/frontend/utilidades/formato";
-import { hoyEnNegocio } from "@/backend/fechas";
+import { hoyEnNegocio, lunesDe } from "@/backend/fechas";
 import { TRANSICIONES } from "@/backend/validaciones/reserva";
 import { llamarApi, mensajesDeError } from "@/frontend/utilidades/api";
 import Alertas from "@/frontend/componentes/Alertas";
 import Confirmacion from "@/frontend/componentes/Confirmacion";
+import CalendarioSemanal from "@/frontend/componentes/CalendarioSemanal";
 
 const NUEVA_VACIA = { clienteId: "", fecha: "", horaInicio: "" };
 
@@ -19,6 +20,8 @@ export default function PaginaReservas() {
   const [clientes, setClientes] = useState([]);
   const [nueva, setNueva] = useState(NUEVA_VACIA);
   const [disponibilidad, setDisponibilidad] = useState(null); // { libres, ocupados, pasados }
+  const [semana, setSemana] = useState(null); // agenda semanal (solo lectura)
+  const [hoy, setHoy] = useState("");
   const [estimado, setEstimado] = useState(null); // resultado de /api/precio/calcular
   const [errores, setErrores] = useState([]);
   const [mensaje, setMensaje] = useState("");
@@ -28,6 +31,8 @@ export default function PaginaReservas() {
   // Contadores para ignorar respuestas atrasadas cuando el usuario cambia los datos rápido.
   const idDisponibilidad = useRef(0);
   const idEstimacion = useRef(0);
+  const idSemana = useRef(0);
+  const seccionDia = useRef(null);
 
   const irALogin = useCallback(() => router.push("/login"), [router]);
 
@@ -60,6 +65,18 @@ export default function PaginaReservas() {
     [irALogin]
   );
 
+  const cargarSemana = useCallback(
+    async (desde) => {
+      const id = ++idSemana.current;
+      const res = await llamarApi(`/api/reservas/semana?desde=${encodeURIComponent(desde)}`);
+      if (id !== idSemana.current) return; // llegó tarde: ya hay otra consulta más reciente
+      if (res.estado === 401) return irALogin();
+      if (res.ok) setSemana(res.datos);
+      else setErrores(mensajesDeError(res.datos, "No se pudo cargar la agenda de la semana."));
+    },
+    [irALogin]
+  );
+
   // Calcula el precio estimado con el Core cuando ya están los tres datos.
   const estimarPrecio = useCallback(
     async (datos) => {
@@ -86,6 +103,7 @@ export default function PaginaReservas() {
     // (Los setState ocurren después de esperar las respuestas, no de forma síncrona.)
     async function iniciar() {
       const hoy = hoyEnNegocio().fecha;
+      setHoy(hoy);
       setFechaFiltro(hoy);
       setNueva((n) => ({ ...n, fecha: hoy }));
 
@@ -94,11 +112,19 @@ export default function PaginaReservas() {
       if (resClientes.ok) setClientes(resClientes.datos.usuarios);
       else setErrores(mensajesDeError(resClientes.datos, "No se pudo cargar la lista de clientes."));
 
-      await Promise.all([cargarReservas(hoy), cargarDisponibilidad(hoy)]);
+      await Promise.all([cargarReservas(hoy), cargarDisponibilidad(hoy), cargarSemana(lunesDe(hoy))]);
       setCargando(false);
     }
     iniciar();
-  }, [irALogin, cargarReservas, cargarDisponibilidad]);
+  }, [irALogin, cargarReservas, cargarDisponibilidad, cargarSemana]);
+
+  // Celda ocupada de la agenda: la vista por día pasa a esa fecha, donde ya se confirma o se cancela.
+  function irAlDia(fecha) {
+    cambiarFiltro(fecha);
+    seccionDia.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  const recargarSemana = () => (semana ? cargarSemana(semana.desde) : Promise.resolve());
 
   function cambiarFiltro(fecha) {
     setFechaFiltro(fecha);
@@ -153,6 +179,7 @@ export default function PaginaReservas() {
     await Promise.all([
       cargarDisponibilidad(nueva.fecha),
       fechaFiltro ? cargarReservas(fechaFiltro) : Promise.resolve(),
+      recargarSemana(),
     ]);
   }
 
@@ -182,6 +209,7 @@ export default function PaginaReservas() {
     await Promise.all([
       fechaFiltro ? cargarReservas(fechaFiltro) : Promise.resolve(),
       cargarDisponibilidad(nueva.fecha),
+      recargarSemana(),
     ]);
   }
 
@@ -265,7 +293,21 @@ export default function PaginaReservas() {
         </form>
       </section>
 
-      <section className="tarjeta">
+      {semana && (
+        <section className="tarjeta">
+          <h2>Agenda de la semana</h2>
+          <p className="campo__ayuda">Pulsa una reserva para verla en la lista del día y confirmarla o cancelarla.</p>
+          <CalendarioSemanal
+            semana={semana}
+            hoy={hoy}
+            modo="personal"
+            alElegirBloque={irAlDia}
+            alCambiarSemana={cargarSemana}
+          />
+        </section>
+      )}
+
+      <section className="tarjeta" ref={seccionDia}>
         <h2>Reservas del día</h2>
         <div className="formulario formulario--filtro">
           <label className="campo">
