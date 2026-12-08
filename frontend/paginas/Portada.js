@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { llamarApi, mensajesDeError } from "@/frontend/utilidades/api";
 import Alertas from "@/frontend/componentes/Alertas";
+import TarifasEstandar from "@/frontend/componentes/TarifasEstandar";
 
 // Módulos del panel y qué roles pueden verlos.
 const MODULOS = [
@@ -12,6 +13,12 @@ const MODULOS = [
     href: "/admin/tarifas",
     titulo: "Tarifas",
     texto: "Reglas que alimentan el cálculo del precio.",
+    roles: ["ADMINISTRADOR"],
+  },
+  {
+    href: "/admin/reglas-cliente",
+    titulo: "Reglas de cliente",
+    texto: "Descuentos de fidelidad: sellos, bienvenida, anticipación y horario valle.",
     roles: ["ADMINISTRADOR"],
   },
   {
@@ -88,6 +95,8 @@ export default function PortadaAdmin() {
           </Link>
         ))}
       </nav>
+
+      {resumen && <TarifasEstandar />}
     </div>
   );
 }

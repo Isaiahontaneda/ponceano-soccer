@@ -8,8 +8,8 @@ const REGEX_NOMBRE = /^\p{Script=Latin}+(?:[ '’-]\p{Script=Latin}+)*$/u;
 const REGEX_CORREO = /^[^\s@.][^\s@]*@[^\s@.]+(?:\.[^\s@.]+)+$/;
 
 // La contraseña se mide en caracteres; 72 es un límite razonable (bcrypt, que usa Supabase, ignora lo que pase de 72 bytes).
-const MIN_CONTRASENIA = 10;
-const MAX_CONTRASENIA = 72;
+export const MIN_CONTRASENIA = 10;
+export const MAX_CONTRASENIA = 72;
 
 export function validarCorreo(valor) {
   const correo = typeof valor === "string" ? valor.trim().toLowerCase() : "";

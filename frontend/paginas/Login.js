@@ -1,8 +1,32 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import Image from "next/image";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+
+// Avisos que llegan por la URL (después de cambiar la contraseña o de abrir un enlace vencido).
+// Los textos son fijos: el valor del parámetro nunca se imprime en la pantalla.
+const AVISOS = {
+  mensaje: { "contrasenia-actualizada": { texto: "Tu contraseña se actualizó. Inicia sesión.", clase: "alerta--ok" } },
+  error: { "enlace-invalido": { texto: "El enlace no es válido o ya venció.", clase: "alerta--error" } },
+};
+
+// Solo claves propias de AVISOS: un valor como "constructor" no debe encontrar nada heredado.
+function buscarAviso(grupo, valor) {
+  return valor !== null && Object.hasOwn(AVISOS[grupo], valor) ? AVISOS[grupo][valor] : null;
+}
+
+function AvisoUrl() {
+  const parametros = useSearchParams();
+  const aviso = buscarAviso("mensaje", parametros.get("mensaje")) ?? buscarAviso("error", parametros.get("error"));
+  if (!aviso) return null;
+  return (
+    <p role="status" className={`alerta ${aviso.clase}`}>
+      {aviso.texto}
+    </p>
+  );
+}
 
 export default function PaginaLogin() {
   const router = useRouter();
@@ -36,7 +60,7 @@ export default function PaginaLogin() {
       return;
     }
 
-    router.push("/admin");
+    router.push(datos.rol === "CLIENTE" ? "/reservar" : "/admin");
     router.refresh();
   }
 
@@ -53,6 +77,10 @@ export default function PaginaLogin() {
         />
         <h1>Ponceano Soccer</h1>
         <h2>Iniciar sesión</h2>
+        {/* useSearchParams exige un Suspense para que el resto de la página se pueda prerenderizar. */}
+        <Suspense fallback={null}>
+          <AvisoUrl />
+        </Suspense>
         <form onSubmit={enviar} className="formulario">
           <label className="campo">
             Correo electrónico
@@ -84,6 +112,9 @@ export default function PaginaLogin() {
           <button type="submit" className="boton" disabled={cargando}>
             {cargando ? "Ingresando…" : "Ingresar"}
           </button>
+          <p>
+            <Link href="/recuperar">¿Olvidaste tu contraseña?</Link>
+          </p>
         </form>
       </div>
     </main>
