@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { bloquesHorarios } from "@/backend/configuracion";
+import { bloquesHorarios, MENSAJE_PAGO } from "@/backend/configuracion";
 import { hoyEnNegocio, lunesDe } from "@/backend/fechas";
 import { dolares, fechaLegible, hora, NOMBRE_ESTADO, porcentaje } from "@/frontend/utilidades/formato";
 import { llamarApi, mensajesDeError } from "@/frontend/utilidades/api";
@@ -15,11 +15,7 @@ const BLOQUES = bloquesHorarios();
 
 // ¿La reserva sigue pendiente y todavía no empieza? (El servidor lo vuelve a comprobar.)
 function sePuedeCancelar(reserva, ahora) {
-  if (reserva.estado !== "PENDIENTE") return false;
-  return (
-    reserva.fecha > ahora.fecha ||
-    (reserva.fecha === ahora.fecha && hora(reserva.horaInicio) > ahora.hora)
-  );
+  return reserva.estado === "PENDIENTE" && esFutura(reserva, ahora);
 }
 
 // "Llevas 2 de 3 reservas: te falta 1 para tu 15 % de descuento"
@@ -62,6 +58,57 @@ function textoDescuento(r) {
   return `${r.beneficio ?? "Descuento"} (−${porcentaje(r.descuento)} %)`;
 }
 
+// Estado de una reserva para el cliente, con lo que significa para él.
+function EstadoReserva({ estado }) {
+  if (estado === "PENDIENTE") {
+    return (
+      <>
+        <span className="etiqueta etiqueta--PENDIENTE">Pendiente:</span> el local revisará tu reserva.
+      </>
+    );
+  }
+  if (estado === "CONFIRMADA") {
+    return (
+      <>
+        <span className="etiqueta etiqueta--CONFIRMADA">Reserva confirmada.</span> {MENSAJE_PAGO}
+      </>
+    );
+  }
+  return <span className={`etiqueta etiqueta--${estado}`}>{NOMBRE_ESTADO[estado] ?? estado}</span>;
+}
+
+// ¿La reserva todavía no empieza? (Compara con la hora del negocio.)
+function esFutura(reserva, ahora) {
+  return (
+    reserva.fecha > ahora.fecha ||
+    (reserva.fecha === ahora.fecha && hora(reserva.horaInicio) > ahora.hora)
+  );
+}
+
+// Tarjeta "Tus próximas reservas confirmadas": sale de /api/mis-reservas, sin rutas nuevas.
+function ProximasConfirmadas({ reservas, ahora }) {
+  const proximas = reservas
+    .filter((r) => r.estado === "CONFIRMADA" && esFutura(r, ahora))
+    .sort((a, b) => (a.fecha + a.horaInicio).localeCompare(b.fecha + b.horaInicio));
+  if (proximas.length === 0) return null;
+
+  return (
+    <section className="tarjeta">
+      <h2>Tus próximas reservas confirmadas</h2>
+      <ul>
+        {proximas.map((r) => (
+          <li key={r.id}>
+            {fechaLegible(r.fecha)} a las {hora(r.horaInicio)} — {dolares(r.precio)}
+          </li>
+        ))}
+      </ul>
+      <p>
+        <strong>{MENSAJE_PAGO}</strong>
+      </p>
+    </section>
+  );
+}
+
 function TablaMisReservas({ reservas, ahora, onCancelar }) {
   if (reservas.length === 0) return <p>Todavía no tienes reservas.</p>;
 
@@ -86,7 +133,7 @@ function TablaMisReservas({ reservas, ahora, onCancelar }) {
               <td>{fechaLegible(r.fecha)}</td>
               <td>{hora(r.horaInicio)}</td>
               <td>
-                <span className={`etiqueta etiqueta--${r.estado}`}>{NOMBRE_ESTADO[r.estado]}</span>
+                <EstadoReserva estado={r.estado} />
               </td>
               <td>{dolares(r.precio)}</td>
               <td>{textoDescuento(r)}</td>
@@ -284,7 +331,7 @@ export default function PaginaReservar() {
       if (semana) cargarSemana(semana.desde);
       return;
     }
-    setMensaje(`Reserva ${res.datos.reserva.codigo}: Pendiente de confirmación.`);
+    setMensaje(`Reserva enviada. Quedará confirmada cuando el local la revise. ${MENSAJE_PAGO}`);
     await recargarTodo();
   }
 
@@ -326,6 +373,8 @@ export default function PaginaReservar() {
       </div>
 
       <Alertas errores={errores} mensaje={mensaje} />
+
+      <ProximasConfirmadas reservas={reservas} ahora={ahora} />
 
       <TusBeneficios beneficios={beneficios} />
 
