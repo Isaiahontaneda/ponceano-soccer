@@ -584,3 +584,14 @@ select:disabled {
     padding: 14px;
   }
 }
+
+/* ---------- Campo trampa del registro ---------- */
+
+/* Fuera de la pantalla (no display:none, que algunos bots detectan). aria-hidden lo oculta a los lectores. */
+.campo-trampa {
+  position: absolute;
+  left: -10000px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
