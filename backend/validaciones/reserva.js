@@ -1,6 +1,6 @@
 // Validación de reservas y máquina de estados. Funciones puras (sin base de datos ni alias "@/").
 import { MAX_DIAS_ANTICIPACION, bloquesHorarios, esBloqueValido } from "../configuracion.js";
-import { fechaValida, recortarHora, sumarDias } from "../fechas.js";
+import { NOMBRES_DIA, diaSemanaDe, fechaValida, recortarHora, sumarDias } from "../fechas.js";
 import { esUuid } from "./comun.js";
 
 export const ESTADOS = ["PENDIENTE", "CONFIRMADA", "CANCELADA"];
@@ -95,6 +95,61 @@ export function calcularDisponibilidad(fecha, horasOcupadas, ahora) {
     else libres.push(bloque);
   }
   return { libres, ocupados, pasados };
+}
+
+// Semana de disponibilidad para el calendario: 7 días desde "desde", con todos sus bloques.
+//   reservas: las NO canceladas de esos 7 días, con { fecha, horaInicio, estado, clienteId }.
+//   hoy, horaActual: "AAAA-MM-DD" y "HH:MM" en la zona del negocio.
+//   clienteIdSesion: id del CLIENTE de la sesión, o null si quien pide es el personal.
+//   esPersonal: true para ADMINISTRADOR y RECEPCIONISTA.
+// Estado de cada bloque: LIBRE | OCUPADO | PASADO | PROPIA (las tres primeras salen de calcularDisponibilidad).
+//   - PROPIA solo para el cliente y solo en SUS reservas, con su estadoReserva (PENDIENTE o CONFIRMADA).
+//   - Para el cliente, una reserva ajena es solo OCUPADO: nunca sale su clienteId, nombre, código ni precio.
+//   - Para el personal, OCUPADO trae estadoReserva para distinguir pendientes de confirmadas en la agenda.
+// No calcula precios: serían 112 cálculos del Core; el precio se pide al elegir un bloque libre.
+export function armarSemana({ desde, reservas, hoy, horaActual, clienteIdSesion = null, esPersonal = false }) {
+  const ahora = { fecha: hoy, hora: horaActual };
+
+  // Reserva de cada bloque ocupado, por "fecha hora". Solo se guarda lo que se usa abajo.
+  const porBloque = new Map();
+  for (const r of reservas) {
+    porBloque.set(`${r.fecha} ${recortarHora(r.horaInicio)}`, {
+      estado: r.estado,
+      propia: clienteIdSesion !== null && r.clienteId === clienteIdSesion,
+    });
+  }
+
+  const dias = [];
+  for (let i = 0; i < 7; i++) {
+    const fecha = sumarDias(desde, i);
+    const horasOcupadas = reservas.filter((r) => r.fecha === fecha).map((r) => r.horaInicio);
+    const { ocupados, pasados } = calcularDisponibilidad(fecha, horasOcupadas, ahora);
+
+    const bloques = bloquesHorarios().map((hora) => {
+      if (ocupados.includes(hora)) {
+        const reserva = porBloque.get(`${fecha} ${hora}`);
+        if (esPersonal) return { hora, estado: "OCUPADO", estadoReserva: reserva.estado };
+        if (reserva.propia) return { hora, estado: "PROPIA", estadoReserva: reserva.estado };
+        return { hora, estado: "OCUPADO" };
+      }
+      if (pasados.includes(hora)) return { hora, estado: "PASADO" };
+      return { hora, estado: "LIBRE" };
+    });
+
+    dias.push({ fecha, nombreDia: NOMBRES_DIA[diaSemanaDe(fecha)], bloques });
+  }
+  return { desde, dias };
+}
+
+// ¿Se puede pedir la semana que empieza en "desde"? Devuelve un mensaje de error o null.
+// Límites: no más de MAX_DIAS_ANTICIPACION días en el futuro ni antes de hoy menos 7 días.
+export function errorDesdeSemana(desde, hoy) {
+  if (!fechaValida(desde)) return "La fecha de inicio de la semana debe ser válida (AAAA-MM-DD).";
+  if (desde < sumarDias(hoy, -7)) return "No se puede consultar una semana que empiece hace más de 7 días.";
+  if (desde > sumarDias(hoy, MAX_DIAS_ANTICIPACION)) {
+    return `No se puede consultar una semana que empiece a más de ${MAX_DIAS_ANTICIPACION} días.`;
+  }
+  return null;
 }
 
 // Alfabeto del sufijo aleatorio del código: sin 0/O ni 1/I para evitar confusiones al dictarlo.
