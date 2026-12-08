@@ -132,7 +132,7 @@ begin
     ),
     e.fecha,
     make_time(e.hora, 0, 0),
-    case when e.pendiente then 'PENDIENTE' else 'CONFIRMADA' end,
+    (case when e.pendiente then 'PENDIENTE' else 'CONFIRMADA' end)::"estadoReserva",
     round(least(greatest(p.precio_tarifas, p.minimo), p.maximo), 2), -- rango publicado normal
     e.cliente_id,
     null,
